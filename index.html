@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StudyMemo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        :root { --theme-main: #475569; --theme-hover: #334155; --theme-focus: #64748b; --theme-light: #f1f5f9; }
+        
+        body { background-color: #f8fafc; }
+        .dark body { background-color: #0f172a; } 
+        
+        #editor { min-height: 120px; outline: none; }
+        #editor:empty:before { content: attr(placeholder); color: #94a3b8; pointer-events: none; display: block; }
+        .dark #editor:empty:before { color: #475569; }
+        
+        #inputFormArea { transition: all 0.3s ease-in-out; overflow: hidden; }
+        #inputFormArea.hidden-form { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; border: none; }
+        
+        .dragging { opacity: 0.5; background-color: #f1f5f9; }
+        .dark .dragging { background-color: #1e293b; }
+        .drag-over { background-color: #e2e8f0; border-radius: 0.5rem; border: 2px dashed var(--theme-main); }
+        .dark .drag-over { background-color: #334155; }
+        
+        #editor ul, .prose ul { list-style-type: disc; padding-left: 1.5rem; margin-top: 0.25rem; margin-bottom: 0.25rem; }
+        #editor ol, .prose ol { list-style-type: decimal; padding-left: 1.5rem; margin-top: 0.25rem; margin-bottom: 0.25rem; }
+        
+        /* ★追加：画像のサイズ制限と角丸の美装化 */
+        #editor img, .prose img { max-width: 100%; height: auto; border-radius: 0.5rem; margin-top: 0.75rem; margin-bottom: 0.75rem; border: 1px solid #e2e8f0; }
+        .dark #editor img, .dark .prose img { border-color: #334155; }
+    </style>
+</head>
+<body class="flex h-screen text-slate-800 dark:text-slate-200 transition-colors duration-300">
+
+    <div class="w-64 bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 p-6 flex flex-col transition-colors duration-300 z-20 shadow-sm">
+        <h1 class="text-2xl font-bold text-[var(--theme-main)] mb-8 transition-colors duration-300">StudyMemo</h1>
+        <div class="text-sm font-bold text-slate-400 dark:text-slate-500 mb-4">SUBJECTS</div>
+        
+        <ul class="mb-4 space-y-1">
+            <li id="allMemosBtn" onclick="selectSidebar('all')" class="group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors duration-300">
+                <div class="flex items-center gap-3"><i class="fa-solid fa-layer-group text-slate-400 dark:text-slate-500 w-4 text-center"></i> すべてのメモ</div>
+            </li>
+            <li id="tasksBtn" onclick="selectSidebar('tasks')" class="group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors duration-300 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700/50">
+                <div class="flex items-center gap-3"><i class="fa-solid fa-list-check text-slate-400 dark:text-slate-500 w-4 text-center"></i> タスク管理</div>
+            </li>
+        </ul>
+
+        <div class="text-xs font-bold text-slate-400 dark:text-slate-500 mb-3 border-t border-slate-200 dark:border-slate-700 pt-4">FOLDERS</div>
+        <ul id="sidebarSubjectList" class="space-y-1 overflow-y-auto mb-4 pb-2"></ul>
+        
+        <button onclick="openSubjectModal()" class="mt-auto flex items-center justify-center gap-2 w-full p-2 border border-dashed border-slate-300 dark:border-slate-600 rounded-lg text-slate-500 dark:text-slate-400 hover:text-[var(--theme-main)] hover:border-[var(--theme-main)] dark:hover:text-[var(--theme-main)] transition-colors text-sm font-bold">
+            <i class="fa-solid fa-plus"></i> 科目を追加
+        </button>
+        
+        <button onclick="toggleDarkMode()" class="mt-4 flex items-center justify-center gap-2 w-full p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors text-sm font-bold">
+            <i id="darkModeIcon" class="fa-solid fa-moon"></i> <span id="darkModeText">ダークモード</span>
+        </button>
+    </div>
+
+    <div class="flex-1 flex flex-col h-screen overflow-hidden dark:bg-slate-900 transition-colors duration-300">
+        
+        <div id="inputFormArea" class="bg-white dark:bg-slate-800 p-6 border-b border-slate-200 dark:border-slate-700 shadow-sm z-10 transition-colors duration-300 hidden-form">
+            <div class="flex gap-4 mb-4 items-center">
+                <select id="subjectSelect" onchange="handleSubjectChangeInForm(this.value)" class="bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 dark:text-slate-200 rounded-md p-2 text-sm focus:border-[var(--theme-focus)] focus:ring-1 focus:ring-[var(--theme-focus)] outline-none transition-colors duration-300"></select>
+                <select id="sectionSelect" onchange="handleSectionChange()" title="Ctrl + ⇧/⇩ で切り替え" class="bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 dark:text-slate-200 rounded-md p-2 text-sm focus:border-[var(--theme-focus)] focus:ring-1 focus:ring-[var(--theme-focus)] outline-none transition-colors duration-300 cursor-pointer"></select>
+                
+                <label class="flex items-center gap-2 text-sm font-bold text-slate-500 dark:text-slate-400 cursor-pointer hover:text-[var(--theme-main)] transition-colors ml-2 border-l border-slate-200 dark:border-slate-600 pl-4">
+                    <input type="checkbox" id="registerTaskCheck" onchange="toggleTaskInstant()" class="w-4 h-4 accent-[var(--theme-main)] cursor-pointer">
+                    レポート提出完了
+                </label>
+                
+                <span id="editBadge" class="hidden px-3 py-1 bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-400 border dark:border-amber-700 text-xs font-bold rounded-full self-center ml-auto">編集モード中</span>
+            </div>
+
+            <div class="flex gap-1 mb-2 p-2 bg-slate-50 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-700 border-b-0 rounded-t-md items-center transition-colors">
+                <button onclick="toggleFormat('bold')" title="太字 (Ctrl + B)" class="w-8 h-8 flex items-center justify-center bg-white dark:bg-slate-600 border border-slate-300 dark:border-slate-500 rounded text-sm hover:bg-slate-100 dark:hover:bg-slate-500 font-bold transition-colors">B</button>
+                <button onclick="toggleFormat('italic')" title="斜体 (Ctrl + I)" class="w-8 h-8 flex items-center justify-center bg-white dark:bg-slate-600 border border-slate-300 dark:border-slate-500 rounded text-sm hover:bg-slate-100 dark:hover:bg-slate-500 font-serif italic transition-colors">I</button>
+                <button onclick="toggleFormat('underline')" title="下線 (Ctrl + U)" class="w-8 h-8 flex items-center justify-center bg-white dark:bg-slate-600 border border-slate-300 dark:border-slate-500 rounded text-sm hover:bg-slate-100 dark:hover:bg-slate-500 underline transition-colors">U</button>
+                <div class="w-px h-5 bg-slate-300 dark:bg-slate-500 mx-2"></div>
+                <button onclick="toggleFormat('insertUnorderedList')" title="箇条書き (Ctrl + Shift + L)" class="w-8 h-8 flex items-center justify-center bg-white dark:bg-slate-600 border border-slate-300 dark:border-slate-500 rounded text-sm hover:bg-slate-100 dark:hover:bg-slate-500 transition-colors text-slate-600 dark:text-slate-300"><i class="fa-solid fa-list-ul"></i></button>
+                <div class="w-px h-5 bg-slate-300 dark:bg-slate-500 mx-2"></div>
+                <button onclick="changeFontSize(1)" title="大きく (Ctrl + Shift + .)" class="px-3 h-8 flex items-center bg-white dark:bg-slate-600 border border-slate-300 dark:border-slate-500 rounded text-sm hover:bg-slate-100 dark:hover:bg-slate-500 font-bold text-[var(--theme-main)] transition-colors">A+</button>
+                <button onclick="changeFontSize(-1)" title="小さく (Ctrl + Shift + ,)" class="px-3 h-8 flex items-center bg-white dark:bg-slate-600 border border-slate-300 dark:border-slate-500 rounded text-sm hover:bg-slate-100 dark:hover:bg-slate-500 font-bold text-[var(--theme-main)] transition-colors">A-</button>
+            </div>
+            
+            <div id="editor" contenteditable="true" placeholder="ここに授業のメモを入力... (画像はコピー＆ペースト、またはドラッグ＆ドロップで挿入できます)" class="w-full border border-slate-200 dark:border-slate-700 rounded-b-md p-4 bg-white dark:bg-slate-800 overflow-y-auto max-h-64 text-sm focus:border-[var(--theme-focus)] focus:ring-1 focus:ring-[var(--theme-focus)] transition-colors duration-300"></div>
+            
+            <div class="mt-4 flex justify-end gap-3">
+                <button id="cancelBtn" onclick="clearEditor()" class="hidden bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 px-4 py-2 rounded-md font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors">キャンセル</button>
+                <button id="saveBtn" onclick="saveMemo()" title="Ctrl + Enter で保存" class="text-white px-6 py-2 rounded-md font-bold transition-colors duration-300 bg-[var(--theme-main)] hover:bg-[var(--theme-hover)]">メモを保存</button>
+            </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-6 bg-slate-50 dark:bg-slate-900 flex flex-col transition-colors duration-300">
+            
+            <div id="dashboardArea" class="max-w-4xl mx-auto w-full mb-10 hidden">
+                <div class="flex items-center gap-3 mb-8 border-b border-slate-200 dark:border-slate-700 pb-4">
+                    <i class="fa-solid fa-list-check text-2xl text-slate-400 dark:text-slate-500"></i>
+                    <div>
+                        <h2 class="text-xl font-bold text-slate-700 dark:text-slate-200">タスク管理</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">各科目のレポート提出状況が確認できます。</p>
+                    </div>
+                </div>
+
+                <h3 class="text-lg font-bold text-slate-700 dark:text-slate-200 mb-4"><i class="fa-solid fa-chart-line mr-2 text-slate-400 dark:text-slate-500"></i>レポートの進捗状況</h3>
+                <div id="progressCardsContainer" class="space-y-4"></div>
+            </div>
+
+            <div id="searchArea" class="max-w-3xl mx-auto w-full mb-6">
+                <div class="relative flex items-center">
+                    <i class="fa-solid fa-magnifying-glass absolute left-4 text-slate-400 dark:text-slate-500"></i>
+                    <input type="text" id="searchInput" oninput="handleSearch()" placeholder="キーワードでメモを検索..." class="w-full pl-11 pr-12 py-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg shadow-sm focus:outline-none focus:border-[var(--theme-focus)] focus:ring-1 focus:ring-[var(--theme-focus)] transition-colors duration-300 dark:text-slate-200">
+                    <button id="clearSearchBtn" onclick="clearSearch()" class="absolute right-4 text-slate-400 dark:text-slate-500 hover:text-[var(--theme-main)] dark:hover:text-[var(--theme-main)] transition-colors hidden" title="検索をクリア"><i class="fa-solid fa-xmark text-lg"></i></button>
+                </div>
+            </div>
+            
+            <div id="memosContainer" class="max-w-3xl mx-auto w-full space-y-4"></div>
+        </div>
+    </div>
+
+    <div id="subjectModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center z-50 transition-opacity backdrop-blur-sm">
+        <div class="bg-white dark:bg-slate-800 rounded-xl shadow-2xl p-6 w-[28rem] border dark:border-slate-700">
+            <h2 id="modalTitle" class="text-xl font-bold text-slate-700 dark:text-slate-200 mb-4">科目の追加</h2>
+            <div class="mb-4">
+                <label class="block text-sm font-bold text-slate-500 dark:text-slate-400 mb-2">科目名</label>
+                <input type="text" id="modalSubjectName" class="w-full bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 dark:text-slate-200 rounded-lg p-3 focus:outline-none focus:border-[var(--theme-focus)] focus:ring-1 focus:ring-[var(--theme-focus)]">
+            </div>
+            <div class="mb-6">
+                <label class="block text-sm font-bold text-slate-500 dark:text-slate-400 mb-2">テーマカラー</label>
+                <div id="modalColorOptions" class="grid grid-cols-5 gap-3"></div>
+            </div>
+            <div class="flex justify-end gap-3">
+                <button onclick="closeSubjectModal()" class="px-5 py-2.5 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg font-bold hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors">キャンセル</button>
+                <button onclick="saveSubjectFromModal()" class="px-5 py-2.5 text-white rounded-lg font-bold transition-colors bg-[var(--theme-main)] hover:bg-[var(--theme-hover)]">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="deleteModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center z-50 transition-opacity backdrop-blur-sm">
+        <div class="bg-white dark:bg-slate-800 rounded-xl shadow-2xl p-6 w-96 text-center border dark:border-slate-700">
+            <div class="w-16 h-16 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto mb-4 text-red-500 dark:text-red-400 text-2xl"><i class="fa-solid fa-triangle-exclamation"></i></div>
+            <h2 class="text-xl font-bold text-slate-700 dark:text-slate-200 mb-2">メモを削除しますか？</h2>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mb-6">この操作は取り消せません。本当に削除してもよろしいですか？</p>
+            <div class="flex justify-center gap-3">
+                <button onclick="closeDeleteModal()" class="px-5 py-2.5 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg font-bold hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors w-full">キャンセル</button>
+                <button onclick="confirmDeleteMemo()" class="px-5 py-2.5 bg-red-600 dark:bg-red-500 text-white rounded-lg font-bold hover:bg-red-700 dark:hover:bg-red-600 transition-colors w-full">削除する</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allMemos = []; let tasksList = []; let currentFilterSubject = 'all'; let currentSearchKeyword = ''; let editingMemoId = null; let lastSelectedSections = {};
+
+        const themePalettes = {
+            'red':    { dotColor: 'bg-red-500', badgeClass: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400', theme: { '--theme-main': '#dc2626', '--theme-hover': '#b91c1c', '--theme-focus': '#ef4444', '--theme-light': '#fef2f2' }, darkTheme: { '--theme-main': '#f87171', '--theme-hover': '#ef4444', '--theme-focus': '#f87171', '--theme-light': '#450a0a' } },
+            'orange': { dotColor: 'bg-orange-500', badgeClass: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400', theme: { '--theme-main': '#ea580c', '--theme-hover': '#c2410c', '--theme-focus': '#f97316', '--theme-light': '#fff7ed' }, darkTheme: { '--theme-main': '#fb923c', '--theme-hover': '#f97316', '--theme-focus': '#fb923c', '--theme-light': '#431407' } },
+            'yellow': { dotColor: 'bg-yellow-400', badgeClass: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400', theme: { '--theme-main': '#ca8a04', '--theme-hover': '#a16207', '--theme-focus': '#eab308', '--theme-light': '#fefce8' }, darkTheme: { '--theme-main': '#facc15', '--theme-hover': '#eab308', '--theme-focus': '#facc15', '--theme-light': '#422006' } },
+            'green':  { dotColor: 'bg-green-500', badgeClass: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400', theme: { '--theme-main': '#16a34a', '--theme-hover': '#15803d', '--theme-focus': '#22c55e', '--theme-light': '#f0fdf4' }, darkTheme: { '--theme-main': '#4ade80', '--theme-hover': '#22c55e', '--theme-focus': '#4ade80', '--theme-light': '#052e16' } },
+            'teal':   { dotColor: 'bg-teal-500', badgeClass: 'bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-400', theme: { '--theme-main': '#0d9488', '--theme-hover': '#0f766e', '--theme-focus': '#14b8a6', '--theme-light': '#f0fdfa' }, darkTheme: { '--theme-main': '#2dd4bf', '--theme-hover': '#14b8a6', '--theme-focus': '#2dd4bf', '--theme-light': '#042f2e' } },
+            'blue':   { dotColor: 'bg-blue-500', badgeClass: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400', theme: { '--theme-main': '#2563eb', '--theme-hover': '#1d4ed8', '--theme-focus': '#3b82f6', '--theme-light': '#eff6ff' }, darkTheme: { '--theme-main': '#60a5fa', '--theme-hover': '#3b82f6', '--theme-focus': '#60a5fa', '--theme-light': '#1e3a8a' } },
+            'indigo': { dotColor: 'bg-indigo-500', badgeClass: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400', theme: { '--theme-main': '#4f46e5', '--theme-hover': '#4338ca', '--theme-focus': '#6366f1', '--theme-light': '#eef2ff' }, darkTheme: { '--theme-main': '#818cf8', '--theme-hover': '#6366f1', '--theme-focus': '#818cf8', '--theme-light': '#312e81' } },
+            'purple': { dotColor: 'bg-purple-500', badgeClass: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400', theme: { '--theme-main': '#9333ea', '--theme-hover': '#7e22ce', '--theme-focus': '#a855f7', '--theme-light': '#faf5ff' }, darkTheme: { '--theme-main': '#c084fc', '--theme-hover': '#a855f7', '--theme-focus': '#c084fc', '--theme-light': '#3b0764' } },
+            'rose':   { dotColor: 'bg-rose-500', badgeClass: 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-400', theme: { '--theme-main': '#e11d48', '--theme-hover': '#be123c', '--theme-focus': '#f43f5e', '--theme-light': '#fff1f2' }, darkTheme: { '--theme-main': '#fb7185', '--theme-hover': '#f43f5e', '--theme-focus': '#fb7185', '--theme-light': '#4c0519' } },
+            'slate':  { dotColor: 'bg-slate-500', badgeClass: 'bg-slate-100 text-slate-800 dark:bg-slate-700/50 dark:text-slate-300', theme: { '--theme-main': '#475569', '--theme-hover': '#334155', '--theme-focus': '#64748b', '--theme-light': '#f1f5f9' }, darkTheme: { '--theme-main': '#94a3b8', '--theme-hover': '#cbd5e1', '--theme-focus': '#94a3b8', '--theme-light': '#1e293b' } }
+        };
+
+        function initDarkMode() {
+            if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+                document.documentElement.classList.add('dark'); document.getElementById('darkModeIcon').className = 'fa-solid fa-sun'; document.getElementById('darkModeText').innerText = 'ライトモード';
+            } else {
+                document.documentElement.classList.remove('dark'); document.getElementById('darkModeIcon').className = 'fa-solid fa-moon'; document.getElementById('darkModeText').innerText = 'ダークモード';
+            }
+        }
+        function toggleDarkMode() {
+            const root = document.documentElement;
+            if (root.classList.contains('dark')) {
+                root.classList.remove('dark'); localStorage.setItem('theme', 'light');
+                document.getElementById('darkModeIcon').className = 'fa-solid fa-moon'; document.getElementById('darkModeText').innerText = 'ダークモード';
+            } else {
+                root.classList.add('dark'); localStorage.setItem('theme', 'dark');
+                document.getElementById('darkModeIcon').className = 'fa-solid fa-sun'; document.getElementById('darkModeText').innerText = 'ライトモード';
+            }
+            selectSidebar(currentFilterSubject);
+            if (!document.getElementById('subjectModal').classList.contains('hidden')) renderModalColors();
+        }
+
+        async function boot() {
+            initDarkMode();
+            const sectionSelect = document.getElementById('sectionSelect');
+            for(let i=1; i<=15; i++) sectionSelect.innerHTML += `<option value="${i}">第 ${i} 回</option>`;
+            await fetchSubjects(); await fetchTasks(); await fetchMemos(); selectSidebar('all');
+        }
+
+        async function fetchSubjects() {
+            try {
+                const response = await fetch('/api/subjects'); const subjects = await response.json();
+                subjectsList = subjects.map(s => { const palette = themePalettes[s.theme] || themePalettes['teal']; return { id: s.id, name: s.name, themeKey: s.theme, dotColor: palette.dotColor, badgeClass: palette.badgeClass, theme: palette.theme, darkTheme: palette.darkTheme }; });
+                const subjectSelect = document.getElementById('subjectSelect'); subjectSelect.innerHTML = '';
+                subjectsList.forEach(s => { subjectSelect.innerHTML += `<option value="${s.id}">${s.name}</option>`; }); renderSidebar();
+            } catch (error) { console.error('科目の読み込み失敗'); }
+        }
+
+        function openSubjectModal(subjectId = null) {
+            modalSubjectId = subjectId; const nameInput = document.getElementById('modalSubjectName'); const title = document.getElementById('modalTitle');
+            if (subjectId) { const subject = subjectsList.find(s => s.id === subjectId); title.innerText = '科目の編集'; nameInput.value = subject.name; modalSelectedTheme = subject.themeKey; } 
+            else { title.innerText = '新しい科目の追加'; nameInput.value = ''; const keys = Object.keys(themePalettes); modalSelectedTheme = keys[Math.floor(Math.random() * keys.length)]; }
+            renderModalColors(); document.getElementById('subjectModal').classList.remove('hidden'); document.getElementById('subjectModal').classList.add('flex'); nameInput.focus();
+        }
+        function closeSubjectModal() { document.getElementById('subjectModal').classList.add('hidden'); document.getElementById('subjectModal').classList.remove('flex'); }
+        function renderModalColors() {
+            const container = document.getElementById('modalColorOptions'); container.innerHTML = ''; const isDark = document.documentElement.classList.contains('dark');
+            for (const [key, palette] of Object.entries(themePalettes)) {
+                const isSelected = key === modalSelectedTheme; 
+                const ringClass = isSelected ? (isDark ? 'ring-2 ring-offset-2 ring-offset-slate-800 ring-slate-400 scale-110' : 'ring-2 ring-offset-2 ring-slate-400 scale-110') : '';
+                container.innerHTML += `<button onclick="modalSelectedTheme='${key}'; renderModalColors()" class="w-10 h-10 rounded-full mx-auto ${palette.dotColor} ${ringClass} hover:opacity-80 transition-all shadow-sm"></button>`;
+            }
+        }
+        async function saveSubjectFromModal() {
+            const name = document.getElementById('modalSubjectName').value.trim(); if (!name) return alert('科目名を入力してください');
+            try {
+                const method = modalSubjectId ? 'PUT' : 'POST'; const url = modalSubjectId ? `/api/subjects/${modalSubjectId}` : '/api/subjects';
+                await fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name, theme: modalSelectedTheme }) });
+                closeSubjectModal(); await fetchSubjects(); renderMemos(); if (currentFilterSubject === modalSubjectId) applyTheme(modalSubjectId);
+            } catch (e) { alert('保存に失敗しました'); }
+        }
+
+        let dragStartIndex = null;
+        function dragStart(e, index) { dragStartIndex = index; e.dataTransfer.effectAllowed = 'move'; setTimeout(() => e.target.classList.add('dragging'), 0); }
+        function dragOver(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+        function dragLeave(e) { e.currentTarget.classList.remove('drag-over'); }
+        function drop(e, dropIndex) {
+            e.preventDefault(); e.currentTarget.classList.remove('drag-over'); if (dragStartIndex === dropIndex || dragStartIndex === null) return;
+            const draggedItem = subjectsList.splice(dragStartIndex, 1)[0]; subjectsList.splice(dropIndex, 0, draggedItem); renderSidebar(); saveSubjectOrder();
+        }
+        function dragEnd(e) { e.target.classList.remove('dragging'); document.querySelectorAll('#sidebarSubjectList li').forEach(li => li.classList.remove('drag-over')); dragStartIndex = null; }
+        async function saveSubjectOrder() { const orderedIds = subjectsList.map(s => s.id); try { await fetch('/api/subjects/reorder', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderedIds }) }); } catch (e) { console.error('順番の保存に失敗'); } }
+
+        function applyTheme(subjectId) {
+            const data = subjectsList.find(s => s.id === subjectId); if(!data) return;
+            const isDark = document.documentElement.classList.contains('dark');
+            const themeToApply = (isDark && data.darkTheme) ? data.darkTheme : data.theme;
+            const root = document.documentElement; for (const [key, value] of Object.entries(themeToApply)) { root.style.setProperty(key, value); }
+            document.getElementById('subjectSelect').value = subjectId;
+        }
+
+        function handleSectionChange() { const currentSubj = document.getElementById('subjectSelect').value; lastSelectedSections[currentSubj] = document.getElementById('sectionSelect').value; updateTaskCheckboxState(); }
+        function handleSubjectChangeInForm(subjectId) { selectSidebar(subjectId); }
+        function updateTaskCheckboxState() { const subj = document.getElementById('subjectSelect').value; const sec = document.getElementById('sectionSelect').value; const taskId = `${subj}-${sec}`; document.getElementById('registerTaskCheck').checked = tasksList.includes(taskId); }
+
+        function selectSidebar(target) {
+            currentFilterSubject = target;
+            const inputFormArea = document.getElementById('inputFormArea'); const searchArea = document.getElementById('searchArea'); const memosContainer = document.getElementById('memosContainer'); const dashboardArea = document.getElementById('dashboardArea'); const allMemosBtn = document.getElementById('allMemosBtn'); const tasksBtn = document.getElementById('tasksBtn');
+
+            allMemosBtn.className = 'group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors duration-300 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700/50';
+            tasksBtn.className = 'group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors duration-300 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700/50';
+            
+            const isDark = document.documentElement.classList.contains('dark');
+            const defaultTheme = isDark ? { '--theme-main': '#94a3b8', '--theme-hover': '#cbd5e1', '--theme-focus': '#94a3b8', '--theme-light': '#1e293b' } : { '--theme-main': '#475569', '--theme-hover': '#334155', '--theme-focus': '#64748b', '--theme-light': '#f1f5f9' };
+
+            if (target === 'all') {
+                const root = document.documentElement; for(const [k, v] of Object.entries(defaultTheme)) root.style.setProperty(k, v);
+                inputFormArea.classList.add('hidden-form'); searchArea.classList.remove('hidden'); memosContainer.classList.remove('hidden'); dashboardArea.classList.add('hidden');
+                allMemosBtn.className = 'group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors duration-300 bg-[var(--theme-light)] font-bold text-[var(--theme-main)]';
+            } else if (target === 'tasks') {
+                const root = document.documentElement; for(const [k, v] of Object.entries(defaultTheme)) root.style.setProperty(k, v);
+                inputFormArea.classList.add('hidden-form'); searchArea.classList.add('hidden'); memosContainer.classList.add('hidden'); dashboardArea.classList.remove('hidden');
+                tasksBtn.className = 'group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors duration-300 bg-[var(--theme-light)] font-bold text-[var(--theme-main)]';
+                renderDashboard();
+            } else {
+                applyTheme(target);
+                inputFormArea.classList.remove('hidden-form'); searchArea.classList.remove('hidden'); memosContainer.classList.remove('hidden'); dashboardArea.classList.add('hidden');
+                if (!lastSelectedSections[target]) lastSelectedSections[target] = 1; document.getElementById('sectionSelect').value = lastSelectedSections[target]; updateTaskCheckboxState(); 
+            }
+            if (editingMemoId !== null) clearEditor(); renderSidebar(); if (target !== 'tasks') renderMemos(); 
+        }
+
+        function renderSidebar() {
+            const list = document.getElementById('sidebarSubjectList'); list.innerHTML = '';
+            subjectsList.forEach((data, index) => {
+                const isActive = (data.id === currentFilterSubject);
+                const liClass = isActive ? 'group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors duration-300 bg-[var(--theme-light)] font-bold text-[var(--theme-main)]' : 'group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors duration-300 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700/50';
+                list.innerHTML += `
+                    <li draggable="true" ondragstart="dragStart(event, ${index})" ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="drop(event, ${index})" ondragend="dragEnd(event)" onclick="selectSidebar('${data.id}')" class="${liClass}">
+                        <div class="flex items-center gap-3 truncate pointer-events-none"><i class="fa-solid fa-grip-vertical text-slate-300 dark:text-slate-600 mr-1 text-xs"></i><span class="w-3 h-3 rounded-full shrink-0 ${data.dotColor}"></span><span class="truncate">${data.name}</span></div>
+                        <button onclick="event.stopPropagation(); openSubjectModal('${data.id}')" class="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-amber-500 transition-opacity p-1" title="科目を編集"><i class="fa-solid fa-pen text-xs"></i></button>
+                    </li>
+                `;
+            });
+        }
+
+        async function fetchTasks() { try { const response = await fetch('/api/tasks'); tasksList = await response.json(); } catch (error) { console.error('タスクの読み込み失敗'); } }
+        async function toggleTaskInstant() { const subj = document.getElementById('subjectSelect').value; const sec = document.getElementById('sectionSelect').value; const taskId = `${subj}-${sec}`; try { const response = await fetch('/api/tasks/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ taskId }) }); tasksList = await response.json(); } catch (e) { alert('タスクの更新に失敗しました'); updateTaskCheckboxState(); } }
+
+        function renderDashboard() {
+            if (currentFilterSubject !== 'tasks') return;
+            const progressContainer = document.getElementById('progressCardsContainer'); progressContainer.innerHTML = '';
+            subjectsList.forEach(subj => {
+                const subjTasks = tasksList.filter(t => t.startsWith(subj.id + '-')); const uniqueSections = new Set(subjTasks.map(t => parseInt(t.replace(subj.id + '-', ''), 10))); const count = uniqueSections.size;
+                let blocksHtml = '';
+                for(let i=1; i<=15; i++) {
+                    blocksHtml += uniqueSections.has(i) ? `<div class="flex-1 h-6 ${subj.dotColor} rounded-sm shadow-sm flex items-center justify-center text-[10px] text-white font-bold opacity-90">${i}</div>` : `<div class="flex-1 h-6 bg-slate-100 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-700 rounded-sm flex items-center justify-center text-[10px] text-slate-300 dark:text-slate-600"></div>`;
+                }
+                progressContainer.innerHTML += `
+                    <div class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm cursor-pointer hover:shadow-md hover:border-[var(--theme-main)] dark:hover:border-[var(--theme-main)] transition-all" onclick="selectSidebar('${subj.id}')">
+                        <div class="flex justify-between items-center mb-3">
+                            <div class="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2 truncate"><span class="w-3 h-3 rounded-full shrink-0 ${subj.dotColor}"></span><span class="truncate">${subj.name}</span></div>
+                            <div class="text-slate-500 dark:text-slate-400 text-xs font-bold">進捗: <span class="text-slate-700 dark:text-slate-300 text-sm">${count}</span> / 15</div>
+                        </div>
+                        <div class="flex gap-[2px] w-full mt-1">${blocksHtml}</div>
+                    </div>
+                `;
+            });
+        }
+
+        function handleSearch() { const searchInput = document.getElementById('searchInput'); const clearBtn = document.getElementById('clearSearchBtn'); if (searchInput.value.length > 0) { clearBtn.classList.remove('hidden'); } else { clearBtn.classList.add('hidden'); } currentSearchKeyword = searchInput.value.normalize('NFKC').toLowerCase(); renderMemos(); }
+        function clearSearch() { document.getElementById('searchInput').value = ''; handleSearch(); document.getElementById('searchInput').focus(); }
+
+        async function fetchMemos() { try { const response = await fetch('/api/memos'); const memos = await response.json(); allMemos = memos.reverse(); renderMemos(); } catch (error) { console.error('メモの読み込み失敗'); } }
+
+        function renderMemos() {
+            const container = document.getElementById('memosContainer'); container.innerHTML = ''; 
+            const filteredMemos = allMemos.filter(memo => {
+                const matchSubject = (currentFilterSubject === 'all') || (memo.subjectId === currentFilterSubject);
+                const textContent = memo.content.replace(/<[^>]*>?/gm, '').normalize('NFKC').toLowerCase();
+                const matchKeyword = textContent.includes(currentSearchKeyword) || memo.sectionNo.toString() === currentSearchKeyword;
+                return matchSubject && matchKeyword;
+            });
+
+            if (filteredMemos.length === 0) { container.innerHTML += `<div class="text-center text-slate-400 dark:text-slate-500 py-12"><i class="fa-solid fa-folder-open text-4xl mb-3"></i><p>メモが見つかりません</p></div>`; return; }
+
+            filteredMemos.forEach(memo => {
+                const subject = subjectsList.find(s => s.id === memo.subjectId) || { name: '不明な科目', badgeClass: 'bg-slate-100 text-slate-800 dark:bg-slate-700/50 dark:text-slate-300', dotColor: 'bg-slate-400' };
+                const card = `
+                    <div class="bg-white dark:bg-slate-800 p-5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow relative group">
+                        <div class="absolute top-4 right-4 flex gap-2">
+                            <button onclick="startEdit(${memo.id}, '${memo.subjectId}', ${memo.sectionNo}, this)" class="text-slate-400 dark:text-slate-500 hover:text-amber-600 dark:hover:text-amber-500 p-1"><i class="fa-solid fa-pen-to-square"></i></button>
+                            <button onclick="deleteMemo(${memo.id})" class="text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-500 p-1"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-1 ${subject.badgeClass} text-xs font-bold rounded flex items-center gap-1"><span class="w-2 h-2 rounded-full ${subject.dotColor}"></span>${subject.name} / 第 ${memo.sectionNo} 回</span>
+                                <span class="text-xs text-slate-400 dark:text-slate-500">${new Date(memo.createdAt).toLocaleString()}</span>
+                                ${memo.updatedAt ? '<span class="text-xs text-slate-400 dark:text-slate-500 italic">(編集済み)</span>' : ''}
+                            </div>
+                        </div>
+                        <div class="hidden-content hidden">${memo.content}</div>
+                        <div class="prose prose-sm max-w-none text-slate-700 dark:text-slate-300 pr-12">${memo.content}</div>
+                    </div>
+                `;
+                container.innerHTML += card;
+            });
+        }
+
+        async function saveMemo() {
+            const editor = document.getElementById('editor'); if(!editor.innerHTML.trim()) return alert('メモを入力してください');
+            const subj = document.getElementById('subjectSelect').value; const sec = parseInt(document.getElementById('sectionSelect').value, 10);
+            const memoData = { subjectId: subj, sectionNo: sec, content: editor.innerHTML.trim() };
+            try {
+                const method = editingMemoId ? 'PUT' : 'POST'; const url = editingMemoId ? `/api/memos/${editingMemoId}` : '/api/memos';
+                await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(memoData) });
+                clearEditor(); await fetchMemos();
+            } catch (error) { alert('保存失敗'); }
+        }
+
+        function startEdit(id, subjectId, sectionNo, btn) {
+            if (currentFilterSubject === 'all') selectSidebar(subjectId);
+            editingMemoId = id; document.getElementById('editor').innerHTML = btn.closest('.relative').querySelector('.hidden-content').innerHTML; document.getElementById('sectionSelect').value = sectionNo; applyTheme(subjectId);
+            updateTaskCheckboxState(); 
+            document.getElementById('editBadge').classList.remove('hidden'); document.getElementById('cancelBtn').classList.remove('hidden');
+            const saveBtn = document.getElementById('saveBtn'); saveBtn.innerText = '変更を保存'; saveBtn.className = "text-white px-6 py-2 rounded-md font-bold transition-colors duration-300 bg-amber-600 hover:bg-amber-700";
+            setTimeout(() => { document.getElementById('editor').focus(); }, 300);
+        }
+
+        let pendingDeleteMemoId = null;
+        function deleteMemo(id) { pendingDeleteMemoId = id; document.getElementById('deleteModal').classList.remove('hidden'); document.getElementById('deleteModal').classList.add('flex'); }
+        function closeDeleteModal() { pendingDeleteMemoId = null; document.getElementById('deleteModal').classList.add('hidden'); document.getElementById('deleteModal').classList.remove('flex'); }
+        async function confirmDeleteMemo() { if (!pendingDeleteMemoId) return; try { await fetch(`/api/memos/${pendingDeleteMemoId}`, { method: 'DELETE' }); if (editingMemoId === pendingDeleteMemoId) clearEditor(); fetchMemos(); closeDeleteModal(); } catch (e) { alert('削除に失敗しました'); } }
+
+        function clearEditor() {
+            editingMemoId = null; document.getElementById('editor').innerHTML = ''; document.getElementById('editBadge').classList.add('hidden'); document.getElementById('cancelBtn').classList.add('hidden');
+            const saveBtn = document.getElementById('saveBtn'); saveBtn.innerText = 'メモを保存'; saveBtn.className = "text-white px-6 py-2 rounded-md font-bold transition-colors duration-300 bg-[var(--theme-main)] hover:bg-[var(--theme-hover)]";
+            updateTaskCheckboxState();
+        }
+
+        function toggleFormat(command) { document.execCommand(command, false, null); document.getElementById('editor').focus(); }
+        function changeFontSize(step) { let size = parseInt(document.queryCommandValue('fontSize'), 10); if (isNaN(size)) size = 3; size = Math.max(1, Math.min(7, size + step)); document.execCommand('fontSize', false, size); document.getElementById('editor').focus(); }
+        
+        document.addEventListener('keydown', e => { 
+            const inputFormArea = document.getElementById('inputFormArea'); const isFormVisible = !inputFormArea.classList.contains('hidden-form');
+            if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); if (isFormVisible) saveMemo(); }
+            if (e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                if (isFormVisible) {
+                    e.preventDefault(); const sectionSelect = document.getElementById('sectionSelect'); let currentVal = parseInt(sectionSelect.value, 10);
+                    if (e.key === 'ArrowUp' && currentVal > 1) { sectionSelect.value = currentVal - 1; handleSectionChange(); } 
+                    else if (e.key === 'ArrowDown' && currentVal < 15) { sectionSelect.value = currentVal + 1; handleSectionChange(); }
+                }
+            }
+        });
+
+        // ==========================================
+        // ★新機能：画像の貼り付けとドロップ処理
+        // ==========================================
+        const editor = document.getElementById('editor');
+
+        async function handleImageUpload(file) {
+            // 画像ファイル以外は弾く
+            if (!file.type.startsWith('image/')) return;
+
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                const base64Image = e.target.result;
+                try {
+                    const response = await fetch('/api/upload', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image: base64Image })
+                    });
+                    const data = await response.json();
+                    if (data.url) {
+                        // サーバーから返ってきたURLを使って、エディタに画像を挿入
+                        document.execCommand('insertImage', false, data.url);
+                    }
+                } catch (error) {
+                    alert('画像のアップロードに失敗しました');
+                }
+            };
+            reader.readAsDataURL(file); // ファイルをBase64に変換
+        }
+
+        // コピー＆ペーストの監視
+        editor.addEventListener('paste', e => {
+            const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+            for (let item of items) {
+                if (item.type.indexOf('image') === 0) {
+                    e.preventDefault(); // デフォルトの貼り付け挙動（不要な文字列など）をブロック
+                    const file = item.getAsFile();
+                    handleImageUpload(file);
+                }
+            }
+        });
+
+        // ドラッグ＆ドロップの監視
+        editor.addEventListener('dragover', e => {
+            e.preventDefault();
+            editor.classList.add('drag-over');
+        });
+
+        editor.addEventListener('dragleave', e => {
+            editor.classList.remove('drag-over');
+        });
+
+        editor.addEventListener('drop', e => {
+            e.preventDefault();
+            editor.classList.remove('drag-over');
+            const files = e.dataTransfer.files;
+            for (let file of files) {
+                handleImageUpload(file);
+            }
+        });
+
+        // 文字装飾のショートカット
+        editor.addEventListener('keydown', e => { 
+            if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleFormat('bold'); } 
+            if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'i') { e.preventDefault(); toggleFormat('italic'); } 
+            if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'u') { e.preventDefault(); toggleFormat('underline'); } 
+            if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); toggleFormat('insertUnorderedList'); } 
+            if (e.ctrlKey && e.shiftKey && e.code === 'Period') { e.preventDefault(); changeFontSize(1); } 
+            if (e.ctrlKey && e.shiftKey && e.code === 'Comma') { e.preventDefault(); changeFontSize(-1); } 
+        });
+
+        boot();
+    </script>
+</body>
+</html>
