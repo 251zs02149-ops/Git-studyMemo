@@ -1,0 +1,27 @@
+{
+  "memos": [],
+  "nextId": 12,
+  "subjects": [
+    {
+      "id": "subject-001",
+      "name": "マクロ経済学",
+      "theme": "teal"
+    },
+    {
+      "id": "subject-003",
+      "name": "ゲーム産業史",
+      "theme": "rose"
+    },
+    {
+      "id": "subject-002",
+      "name": "情報倫理",
+      "theme": "indigo"
+    },
+    {
+      "id": "subject-1780219615789",
+      "name": "Python",
+      "theme": "purple"
+    }
+  ],
+  "tasks": []
+}
