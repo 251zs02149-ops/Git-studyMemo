@@ -10,7 +10,8 @@ const PORT = process.env.PORT || 3000;
 // ★追加：GitHub Pagesからのアクセスを許可する（とりあえずすべてのドメインを許可）
 app.use(cors());
 
-app.use(express.json({ limit: '200mb' }));
+// 画像容量上限を400MBに引き上げ
+app.use(express.json({ limit: '400mb' }));
 app.use(express.urlencoded({ limit: '200mb', extended: true }));
 app.use(express.static('public'));
 
